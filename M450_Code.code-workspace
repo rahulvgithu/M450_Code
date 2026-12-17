@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{ "name": "Kasse (Pico 1)", "path": "Kasse" },
+		{ "name": "Parkhaus_Schranke (Pico 2)", "path": "Parkhaus_Schranke" },
+		{ "name": "M450_Code (lib, Tests, Doku)", "path": "." }
+	],
+	"settings": {
+		"files.exclude": { "**/.pio": true },
+		"C_Cpp.default.cppStandard": "gnu++17"
+	},
+	"extensions": {
+		"recommendations": ["platformio.platformio-ide", "ms-python.python"]
+	}
+}
