@@ -190,19 +190,38 @@ void test_TC17_ausfahrt_ohne_einfahrt_wird_abgelehnt() {
     TEST_ASSERT_EQUAL_STRING("Kein aktiver Parkvorgang", k.logik.ausfahrt("ZH54321").c_str());
 }
 
-// ---------------- Protokoll zu Pico 2 / US10 ----------------
+// ---------------- Ergebnis-Codes fuer die Schnittstelle / US10 ----------------
 
-void test_protokoll_einfahrt_ok_und_abgelehnt() {
+void test_buchungen_liefern_fehlercodes() {
     Kasse k;
-    TEST_ASSERT_EQUAL_STRING("OK REG LU12345", k.logik.verarbeiteAnfrage("REG lu 12345").c_str());
-    TEST_ASSERT_EQUAL_STRING("ERR REG Ungueltiges Kennzeichen", k.logik.verarbeiteAnfrage("REG XX00000").c_str());
-    TEST_ASSERT_EQUAL_STRING("PONG", k.logik.verarbeiteAnfrage("PING").c_str());
-    TEST_ASSERT_EQUAL_STRING("ERR Unbekannte Anfrage", k.logik.verarbeiteAnfrage("OPEN").c_str());
+    TEST_ASSERT_TRUE(k.logik.einfahrtBuchen("lu 12345").ok());
+    TEST_ASSERT_EQUAL_INT((int)KasseFehler::BEREITS_IM_PARKHAUS, (int)k.logik.einfahrtBuchen("LU12345").fehler);
+    TEST_ASSERT_EQUAL_INT((int)KasseFehler::KENNZEICHEN_UNGUELTIG, (int)k.logik.einfahrtBuchen("XX00000").fehler);
+    TEST_ASSERT_EQUAL_INT((int)KasseFehler::KENNZEICHEN_FEHLT, (int)k.logik.einfahrtBuchen(" ").fehler);
+    TEST_ASSERT_EQUAL_INT((int)KasseFehler::NICHT_BEZAHLT, (int)k.logik.ausfahrtBuchen("LU12345").fehler);
+    TEST_ASSERT_EQUAL_INT((int)KasseFehler::ZAHLUNG_FEHLGESCHLAGEN,
+                          (int)k.logik.zahlungBuchen("LU12345", false).fehler);
+    TEST_ASSERT_TRUE(k.logik.zahlungBuchen("LU12345", true).ok());
+    TEST_ASSERT_EQUAL_INT((int)KasseFehler::BEREITS_BEZAHLT, (int)k.logik.zahlungBuchen("LU12345", true).fehler);
+    TEST_ASSERT_EQUAL_INT((int)KasseFehler::UNBEKANNT, (int)k.logik.zahlungBuchen("ZH54321", true).fehler);
+    TEST_ASSERT_TRUE(k.logik.ausfahrtBuchen("LU12345").ok());
+}
+
+void test_zuruecksetzen_leert_alles() {
+    Kasse k;
+    k.logik.einfahrt("LU12345");
+    k.logik.bezahlen("LU12345");
+    k.logik.ausfahrt("LU12345");
+    k.logik.einfahrt("ZH54321");
+    k.logik.zuruecksetzen();
+    TEST_ASSERT_EQUAL_INT(0, k.logik.belegt());
+    TEST_ASSERT_EQUAL_INT(0, (int)k.logik.historie().size());
+    TEST_ASSERT_EQUAL_INT(0, (int)k.logik.protokoll().size());
 }
 
 void test_TC20_hilferuf_wird_angezeigt_und_protokolliert() {
     Kasse k;
-    TEST_ASSERT_EQUAL_STRING("OK HELP", k.logik.verarbeiteAnfrage("HELP").c_str());
+    k.logik.hilferuf();
     TEST_ASSERT_TRUE(k.anzeige.enthaelt("!!! HILFERUF AN DER SCHRANKE !!!"));
     TEST_ASSERT_TRUE(k.logik.protokoll().back().find("HILFERUF") != std::string::npos);
 }
@@ -241,8 +260,8 @@ void test_char_startmeldung_und_hilfe() {
     Kasse k;
     k.logik.start();
     std::vector<std::string> erwartet = {
-        "", "********************************", "PARKSYSTEM WIRD GESTARTET", "PICO 1 - KASSE v1.2",
-        "********************************", "", "=== PARKSYSTEM: PICO 1 KASSE v1.2 ===",
+        "", "********************************", "PARKSYSTEM WIRD GESTARTET", "PICO 1 - KASSE v1.3",
+        "********************************", "", "=== PARKSYSTEM: PICO 1 KASSE v1.3 ===",
         "T 05.11.2026 13:30:00 - Datum/Uhrzeit stellen", "G LU12345 - Gebuehr anzeigen",
         "B LU12345 - Zahlung mit Karte (erfolgreich)", "X LU12345 - Zahlung abbrechen / fehlgeschlagen",
         "L         - Aktive Parkvorgaenge anzeigen", "P         - Historie und Ereignisprotokoll",
@@ -314,7 +333,8 @@ int main() {
     RUN_TEST(test_TC13_unbezahlte_ausfahrt_wird_mit_betrag_abgelehnt);
     RUN_TEST(test_TC14_ausfahrt_schliesst_parkvorgang_mit_ausfahrtszeit_ab);
     RUN_TEST(test_TC17_ausfahrt_ohne_einfahrt_wird_abgelehnt);
-    RUN_TEST(test_protokoll_einfahrt_ok_und_abgelehnt);
+    RUN_TEST(test_buchungen_liefern_fehlercodes);
+    RUN_TEST(test_zuruecksetzen_leert_alles);
     RUN_TEST(test_TC20_hilferuf_wird_angezeigt_und_protokolliert);
     RUN_TEST(test_uhr_stellen_lehnt_ungueltige_eingaben_ab);
     RUN_TEST(test_unbekannter_befehl_zeigt_hilfe_hinweis);

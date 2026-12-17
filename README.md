@@ -1,6 +1,37 @@
-# M450 – Automatisiertes Parksystem: Test Doubles
+# M450 – Automatisiertes Parksystem
 
 **Gruppenmitglied:** Rahul Vaikunthavasan (Einzelarbeit, INA24cL)
+
+## A07-01 Schnittstellen testen (Branch `schnittstellen`, Version 1.3)
+
+Die Picos sprechen jetzt über **WLAN und HTTP/JSON** miteinander (vorher UART-Kabel). Die Kasse ist der Server, die Schranke der Client.
+
+- **Spezifikation, Testfälle, Testprotokoll, Fazit:** [`docs/Schnittstellentest_Parksystem.pdf`](docs/Schnittstellentest_Parksystem.pdf)
+- **Server-Logik (Kasse):** `lib/Parksystem/src/KassenApi.*`, läuft auf dem Pico (WebServer) und im Simulator
+- **Client-Logik (Schranke):** `lib/Parksystem/src/HttpKasse.*` (Auswertung getrennt vom HTTP-Aufruf)
+
+### Tests ausführen
+
+```bash
+# Server-Seite als Black Box über HTTP (pytest + requests gegen den Kassen-Simulator)
+pip install -r schnittstellentest/requirements.txt
+cd Kasse && pio test -e native            # einmalig: laedt ArduinoJson
+cd ../schnittstellentest/simulator && ./build.sh      # oder build.ps1, baut kasse_sim.dll
+cd .. && python -m pytest -v               # startet den Simulator automatisch
+
+# Gegen den echten Pico (WLAN "Parkhaus-Kasse" verbunden):
+KASSE_URL=http://192.168.42.1 python -m pytest -v
+
+# Client-Seite (Schranke) und Server-Logik nativ mit Test Doubles
+cd Kasse && pio test -e native
+cd Parkhaus_Schranke && pio test -e native
+```
+
+Simulator von Hand: `python schnittstellentest/simulator/kasse_simulator.py --port 8080 --ausgabe`, danach z. B. `curl http://localhost:8080/api/status`.
+
+---
+
+# A02-01 Test Doubles
 **Modul:** M450 – Applikationen testen
 **Auftrag:** A02-01 Automatisierte Tests mit Test Doubles (Branch `testdoubles`)
 **Grundlage:** Umsetzung v1.1 (Branch `main`), Testkonzept v1.1 und Testprotokoll v2.0

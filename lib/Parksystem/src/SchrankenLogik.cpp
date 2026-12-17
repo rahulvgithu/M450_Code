@@ -47,7 +47,18 @@ void SchrankenLogik::aktualisieren() {
 }
 
 KassenAntwort SchrankenLogik::frageKasse(const GesteuerteSchranke &s, const std::string &kz) {
-    return s.richtung == Richtung::Einfahrt ? kasse_.einfahrt(kz) : kasse_.ausfahrt(kz);
+    if (s.richtung == Richtung::Einfahrt) return kasse_.einfahrt(kz);
+
+    // Ausfahrt: zuerst nachfragen (GET, darf wiederholt werden), dann buchen (POST)
+    KassenAntwort bezahlt = kasse_.bezahlStatus(kz);
+    if (bezahlt.status != KassenAntwort::OK) return bezahlt;
+    if (!bezahlt.bezahlt) {
+        KassenAntwort abgelehnt;
+        abgelehnt.status = KassenAntwort::ABGELEHNT;
+        abgelehnt.grund = "Bitte zuerst an der Kasse bezahlen (" + text::betrag(bezahlt.betragRappen) + ")";
+        return abgelehnt;
+    }
+    return kasse_.ausfahrt(kz);
 }
 
 void SchrankenLogik::bearbeite(GesteuerteSchranke &s, const std::string &eingabe) {
@@ -69,6 +80,10 @@ void SchrankenLogik::bearbeite(GesteuerteSchranke &s, const std::string &eingabe
             break;
         case KassenAntwort::KEINE_VERBINDUNG:
             anzeige_.zeige("FEHLER: Keine Verbindung zur Kasse (Pico 1). Bitte Personal rufen.");
+            meldeBleibtGeschlossen(s);
+            break;
+        case KassenAntwort::STOERUNG:
+            anzeige_.zeige("FEHLER: " + antwort.grund + ". Bitte Personal rufen.");
             meldeBleibtGeschlossen(s);
             break;
     }

@@ -1,13 +1,13 @@
 // ============================================================
 // Automatisierte Tests: Bausteine ohne Abhaengigkeiten
-// (Kennzeichenpruefung, Tarif, Protokoll) und Vertragstest
+// (Kennzeichenpruefung, Tarif, Query-Parameter) und Vertragstest
 // Speicher: Der ParkSpeicherFake muss sich gleich verhalten wie der
 // produktive RamParkSpeicher, sonst waeren die anderen Tests wertlos.
 // Ausfuehren: pio test -e native   (im Ordner Kasse)
 // ============================================================
 #include <unity.h>
 #include <Kennzeichen.h>
-#include <KassenProtokoll.h>
+#include <KassenApi.h>
 #include <RamParkSpeicher.h>
 #include <Tarif.h>
 #include <ParkSpeicherFake.h>
@@ -54,17 +54,16 @@ void test_TC08_TC09_tarif_standardwerte() {
     TEST_ASSERT_EQUAL_UINT32(210, tarif::gebuehrRappen(604000)); // lang
 }
 
-// ---------------- Protokoll Pico 2 <-> Pico 1 ----------------
+// ---------------- Query-Parameter der HTTP-Schnittstelle ----------------
 
-void test_protokoll_antworten_auswerten() {
-    TEST_ASSERT_EQUAL_INT(KassenAntwort::OK, protokoll::auswerten("OK REG LU12345").status);
-
-    KassenAntwort abgelehnt = protokoll::auswerten("ERR EXIT Kein aktiver Parkvorgang");
-    TEST_ASSERT_EQUAL_INT(KassenAntwort::ABGELEHNT, abgelehnt.status);
-    TEST_ASSERT_EQUAL_STRING("Kein aktiver Parkvorgang", abgelehnt.grund.c_str());
-
-    TEST_ASSERT_EQUAL_INT(KassenAntwort::KEINE_VERBINDUNG, protokoll::auswerten("").status);
-    TEST_ASSERT_EQUAL_INT(KassenAntwort::KEINE_VERBINDUNG, protokoll::auswerten("  \r").status);
+void test_query_parameter_werden_dekodiert() {
+    auto q = KassenApi::parseQuery("kennzeichen=lu%2012345&x=1&leer=&kennzeichen=ZH1");
+    TEST_ASSERT_EQUAL_STRING("lu 12345", q["kennzeichen"].c_str()); // erster Wert gilt
+    TEST_ASSERT_EQUAL_STRING("1", q["x"].c_str());
+    TEST_ASSERT_EQUAL_STRING("", q["leer"].c_str());
+    TEST_ASSERT_EQUAL_STRING("a b", KassenApi::urlDecode("a+b").c_str());
+    TEST_ASSERT_EQUAL_STRING("%zz", KassenApi::urlDecode("%zz").c_str()); // kaputte Kodierung bleibt
+    TEST_ASSERT_EQUAL_STRING("%4", KassenApi::urlDecode("%4").c_str());
 }
 
 // ---------------- Vertragstest Speicher: Fake == Produktiv ----------------
@@ -111,7 +110,7 @@ int main() {
     RUN_TEST(test_TC05_gueltige_und_ungueltige_kennzeichen);
     RUN_TEST(test_TC16_tarif_grenzwerte);
     RUN_TEST(test_TC08_TC09_tarif_standardwerte);
-    RUN_TEST(test_protokoll_antworten_auswerten);
+    RUN_TEST(test_query_parameter_werden_dekodiert);
     RUN_TEST(test_speicher_vertrag_ram_speicher_produktiv);
     RUN_TEST(test_speicher_vertrag_park_speicher_fake);
     return UNITY_END();

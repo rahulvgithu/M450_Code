@@ -185,7 +185,7 @@ void test_char_startmeldung_und_hilfe() {
     AnzeigeMock anzeige;
     SchrankenLogik logik(ein, aus, kasse, uhr, anzeige);
     logik.start();
-    pruefeZeilen(anzeige, {"PARKSYSTEM - PICO 2 SCHRANKE v1.2", "", "=== PARKSYSTEM: PICO 2 SCHRANKE v1.2 ===",
+    pruefeZeilen(anzeige, {"PARKSYSTEM - PICO 2 SCHRANKE v1.3", "", "=== PARKSYSTEM: PICO 2 SCHRANKE v1.3 ===",
                            "E LU12345 - Einfahrt (Kennzeichen erfassen)", "A LU12345 - Ausfahrt",
                            "S         - Beide Schranken schliessen", "Z         - Status Schranken und Verbindung",
                            "R         - Hilfe vom Personal anfordern", "H         - Hilfe", ""});

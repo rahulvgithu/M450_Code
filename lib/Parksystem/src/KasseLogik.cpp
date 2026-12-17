@@ -1,5 +1,4 @@
 #include "KasseLogik.h"
-#include "KassenProtokoll.h"
 #include "Kennzeichen.h"
 #include "Tarif.h"
 #include "Text.h"
@@ -40,16 +39,23 @@ void KasseLogik::protokolliere(const std::string &t) {
 // Einfahrt / Ausfahrt (Anfragen von Pico 2)
 // ------------------------------------------------------------
 
-std::string KasseLogik::einfahrt(const std::string &eingabe) {
+KasseErgebnis KasseLogik::abgelehnt(KasseFehler fehler, const std::string &t) {
+    KasseErgebnis e;
+    e.fehler = fehler;
+    e.text = t;
+    return e;
+}
+
+KasseErgebnis KasseLogik::einfahrtBuchen(const std::string &eingabe) {
     std::string kz = kennzeichen::normalisiere(eingabe);
-    if (kz.empty()) return "Kennzeichen nicht erkannt";
+    if (kz.empty()) return abgelehnt(KasseFehler::KENNZEICHEN_FEHLT, "Kennzeichen nicht erkannt");
     if (!kennzeichen::istGueltig(kz)) {
         protokolliere("EINFAHRT ABGELEHNT " + kz + " (ungueltiges Kennzeichen)");
-        return "Ungueltiges Kennzeichen";
+        return abgelehnt(KasseFehler::KENNZEICHEN_UNGUELTIG, "Ungueltiges Kennzeichen");
     }
     if (speicher_.finde(kz) != nullptr) {
         protokolliere("EINFAHRT ABGELEHNT " + kz + " (bereits im Parkhaus)");
-        return "Fahrzeug bereits im Parkhaus";
+        return abgelehnt(KasseFehler::BEREITS_IM_PARKHAUS, "Fahrzeug bereits im Parkhaus");
     }
     Parkvorgang neu;
     neu.kennzeichen = kz;
@@ -57,54 +63,60 @@ std::string KasseLogik::einfahrt(const std::string &eingabe) {
     int platz = 0;
     if (!speicher_.hinzufuegen(neu, platz)) {
         protokolliere("EINFAHRT ABGELEHNT " + kz + " (Parkhaus voll)");
-        return "Parkhaus voll";
+        return abgelehnt(KasseFehler::PARKHAUS_VOLL, "Parkhaus voll");
     }
     protokolliere("EINFAHRT " + kz + " Platz " + text::zahl(platz) + " (" + text::zahl(speicher_.anzahl()) + "/" +
                   text::zahl(speicher_.kapazitaet()) + " belegt)");
-    return "";
+    return KasseErgebnis();
 }
 
-std::string KasseLogik::ausfahrt(const std::string &eingabe) {
+KasseErgebnis KasseLogik::ausfahrtBuchen(const std::string &eingabe) {
     std::string kz = kennzeichen::normalisiere(eingabe);
     Parkvorgang *p = speicher_.finde(kz);
     if (p == nullptr) {
         protokolliere("AUSFAHRT ABGELEHNT " + kz + " (kein aktiver Parkvorgang)");
-        return "Kein aktiver Parkvorgang";
+        return abgelehnt(KasseFehler::UNBEKANNT, "Kein aktiver Parkvorgang");
     }
     if (!p->bezahlt) {
         protokolliere("AUSFAHRT ABGELEHNT " + kz + " (unbezahlt)");
-        return "Bitte zuerst an der Kasse bezahlen (" + text::betrag(gebuehrRappen(kz)) + ")";
+        return abgelehnt(KasseFehler::NICHT_BEZAHLT,
+                         "Bitte zuerst an der Kasse bezahlen (" + text::betrag(gebuehrRappen(kz)) + ")");
     }
     Parkvorgang abgeschlossen = *p;
     abgeschlossen.ausfahrtMs = uhr_.jetztMs();
     speicher_.entfernen(kz);
     begrenztAnhaengen(historie_, abgeschlossen, MAX_HISTORIE);
     protokolliere("AUSFAHRT " + kz + " abgeschlossen");
-    return "";
+    return KasseErgebnis();
 }
 
-std::string KasseLogik::verarbeiteAnfrage(const std::string &eingabe) {
-    std::string zeile = text::trim(eingabe);
-    if (zeile.empty()) return "";
-    if (zeile == protokoll::PING) return protokoll::PONG;
-    if (zeile == protokoll::HILFE) {
-        protokolliere("HILFERUF von Pico 2 (Schranke)");
-        anzeige_.zeige("!!! HILFERUF AN DER SCHRANKE !!!");
-        return protokoll::okAntwort(protokoll::HILFE);
+void KasseLogik::verbucheZahlung(Parkvorgang &p) {
+    p.betragRappen = aktuelleGebuehr(p);
+    p.bezahlt = true;
+}
+
+KasseErgebnis KasseLogik::zahlungBuchen(const std::string &kz, bool erfolgreich) {
+    Parkvorgang *p = finde(kz);
+    if (p == nullptr) return abgelehnt(KasseFehler::UNBEKANNT, "Kein aktiver Parkvorgang");
+    if (p->bezahlt) return abgelehnt(KasseFehler::BEREITS_BEZAHLT, "Bereits bezahlt");
+    if (!erfolgreich) {
+        protokolliere("ZAHLUNG " + p->kennzeichen + " fehlgeschlagen/abgebrochen");
+        return abgelehnt(KasseFehler::ZAHLUNG_FEHLGESCHLAGEN, "Zahlung fehlgeschlagen");
     }
-    if (protokoll::istAnfrage(zeile, protokoll::EINFAHRT)) {
-        std::string kz = kennzeichen::normalisiere(protokoll::argument(zeile, protokoll::EINFAHRT));
-        std::string fehler = einfahrt(kz);
-        return fehler.empty() ? protokoll::okAntwort(protokoll::EINFAHRT, kz)
-                              : protokoll::fehlerAntwort(protokoll::EINFAHRT, fehler);
-    }
-    if (protokoll::istAnfrage(zeile, protokoll::AUSFAHRT)) {
-        std::string kz = kennzeichen::normalisiere(protokoll::argument(zeile, protokoll::AUSFAHRT));
-        std::string fehler = ausfahrt(kz);
-        return fehler.empty() ? protokoll::okAntwort(protokoll::AUSFAHRT, kz)
-                              : protokoll::fehlerAntwort(protokoll::AUSFAHRT, fehler);
-    }
-    return std::string(protokoll::FEHLER) + " Unbekannte Anfrage";
+    verbucheZahlung(*p);
+    protokolliere("ZAHLUNG " + p->kennzeichen + " " + text::betrag(p->betragRappen) + " erfolgreich");
+    return KasseErgebnis();
+}
+
+void KasseLogik::hilferuf() {
+    protokolliere("HILFERUF von Pico 2 (Schranke)");
+    anzeige_.zeige("!!! HILFERUF AN DER SCHRANKE !!!");
+}
+
+void KasseLogik::zuruecksetzen() {
+    speicher_.leeren();
+    historie_.clear();
+    log_.clear();
 }
 
 // ------------------------------------------------------------
@@ -150,8 +162,7 @@ void KasseLogik::gebuehrAnzeigen(const std::string &kz) {
 void KasseLogik::bezahlen(const std::string &kz) {
     Parkvorgang *p = findeUnbezahltOderMelde(kz);
     if (p == nullptr) return;
-    p->betragRappen = aktuelleGebuehr(*p);
-    p->bezahlt = true;
+    verbucheZahlung(*p);
     anzeige_.zeige("Zahlungsmethode: Karte");
     anzeige_.zeige("ZAHLUNG ERFOLGREICH: " + text::betrag(p->betragRappen));
     protokolliere("ZAHLUNG " + p->kennzeichen + " " + text::betrag(p->betragRappen) + " erfolgreich");

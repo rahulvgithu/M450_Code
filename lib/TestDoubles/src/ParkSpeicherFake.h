@@ -42,6 +42,7 @@ public:
 
     int anzahl() const override { return (int)plaetze_.size(); }
     int kapazitaet() const override { return kapazitaet_; }
+    void leeren() override { plaetze_.clear(); }
 
     const Parkvorgang *platz(int nummer) const override {
         auto it = plaetze_.find(nummer);

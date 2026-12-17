@@ -1,10 +1,10 @@
 // ============================================================
 // Automatisierte Integrationstests: Pico 2 (Schranke) + Pico 1 (Kasse)
-// ohne Hardware und ohne UART-Kabel.
+// ohne Hardware und ohne WLAN.
 // Ausfuehren: pio test -e native   (im Ordner Parkhaus_Schranke)
 //
-// KasseSpy umschliesst die ECHTE KasseLogik und das echte Protokoll und
-// zeichnet jede Anfrage auf. Auch der produktive RamParkSpeicher wird
+// KasseSpy verbindet den ECHTEN HTTP-Client der Schranke (HttpKasse) mit
+// der ECHTEN KassenApi und KasseLogik und zeichnet jede HTTP-Anfrage auf. Auch der produktive RamParkSpeicher wird
 // verwendet. Ersetzt sind nur Servo (SchrankeMock), Zeit (UhrFake) und
 // Bildschirm (AnzeigeMock / AnzeigeDummy).
 // ============================================================
@@ -43,11 +43,15 @@ void test_E2E_kernprozess_einfahrt_zahlung_ausfahrt() {
     p.schranke.befehl("A LU12345");
     TEST_ASSERT_EQUAL_INT(1, p.aus.anzahlOeffnen);
 
-    // Spy: genau diese Anfragen gingen ueber die (wegfallende) UART-Leitung
-    TEST_ASSERT_EQUAL_INT(2, (int)p.spy.anfragen.size());
-    TEST_ASSERT_EQUAL_STRING("REG LU12345", p.spy.anfragen[0].c_str());
-    TEST_ASSERT_EQUAL_STRING("EXIT LU12345", p.spy.anfragen[1].c_str());
-    TEST_ASSERT_EQUAL_STRING("OK EXIT LU12345", p.spy.antworten[1].c_str());
+    // Spy: genau diese HTTP-Anfragen gingen ueber das (wegfallende) WLAN
+    TEST_ASSERT_EQUAL_INT(3, (int)p.spy.http.anfragen.size());
+    TEST_ASSERT_EQUAL_STRING("POST /api/einfahrt {\"kennzeichen\":\"LU12345\"}", p.spy.http.anfragen[0].c_str());
+    TEST_ASSERT_EQUAL_STRING("GET /api/bezahlt?kennzeichen=LU12345", p.spy.http.anfragen[1].c_str());
+    TEST_ASSERT_EQUAL_STRING("POST /api/ausfahrt {\"kennzeichen\":\"LU12345\"}", p.spy.http.anfragen[2].c_str());
+    TEST_ASSERT_EQUAL_INT(201, p.spy.http.antworten[0].status);
+    TEST_ASSERT_EQUAL_STRING("{\"kennzeichen\":\"LU12345\",\"bezahlt\":true,\"betragRappen\":130}",
+                             p.spy.http.antworten[1].body.c_str());
+    TEST_ASSERT_EQUAL_INT(200, p.spy.http.antworten[2].status);
 
     // Kasse hat den Vorgang korrekt abgeschlossen (TC14)
     TEST_ASSERT_EQUAL_INT(0, p.speicher.anzahl());
@@ -80,14 +84,15 @@ void test_TC05_integration_ungueltiges_kennzeichen() {
     Parkhaus p;
     p.schranke.befehl("E XX00000");
     TEST_ASSERT_EQUAL_INT(0, p.ein.anzahlOeffnen);
-    TEST_ASSERT_EQUAL_STRING("ERR REG Ungueltiges Kennzeichen", p.spy.antworten[0].c_str());
+    TEST_ASSERT_EQUAL_INT(422, p.spy.http.antworten[0].status);
+    TEST_ASSERT_TRUE(p.terminal.enthaelt("ABGELEHNT: Ungueltiges Kennzeichen."));
     TEST_ASSERT_TRUE(p.kasse.protokoll().back().find("EINFAHRT ABGELEHNT XX00000") != std::string::npos);
 }
 
 void test_TC03_leeres_kennzeichen_sendet_keine_anfrage() {
     Parkhaus p;
     p.schranke.befehl("E");
-    TEST_ASSERT_EQUAL_INT(0, (int)p.spy.anfragen.size()); // Spy: Pico 1 wurde nicht belaestigt
+    TEST_ASSERT_EQUAL_INT(0, (int)p.spy.http.anfragen.size()); // Spy: Pico 1 wurde nicht belaestigt
     TEST_ASSERT_EQUAL_INT(0, p.ein.anzahlOeffnen);
 }
 
@@ -118,7 +123,7 @@ void test_TC19_integration_volles_parkhaus_mit_produktivem_speicher() {
 void test_TC20_integration_hilferuf_erreicht_die_kasse() {
     Parkhaus p;
     p.schranke.befehl("R");
-    TEST_ASSERT_EQUAL_STRING("HELP", p.spy.anfragen.back().c_str());
+    TEST_ASSERT_EQUAL_STRING("POST /api/hilfe {}", p.spy.http.anfragen.back().c_str());
     TEST_ASSERT_TRUE(p.terminal.enthaelt("Hilferuf gesendet."));
     TEST_ASSERT_TRUE(p.kasse.protokoll().back().find("HILFERUF") != std::string::npos);
 }
@@ -126,7 +131,7 @@ void test_TC20_integration_hilferuf_erreicht_die_kasse() {
 void test_status_meldet_verbindung_ok() {
     Parkhaus p;
     p.schranke.befehl("Z");
-    TEST_ASSERT_EQUAL_STRING("PING", p.spy.anfragen.back().c_str());
+    TEST_ASSERT_EQUAL_STRING("GET /api/status", p.spy.http.anfragen.back().c_str());
     TEST_ASSERT_TRUE(p.terminal.enthaelt("Verbindung Kasse:  OK"));
 }
 

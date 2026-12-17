@@ -1,0 +1,6 @@
+
+# Schnittstellentests
+schnittstellentest/simulator/kasse_sim.dll
+schnittstellentest/simulator/kasse_sim.so
+__pycache__/
+.pytest_cache/

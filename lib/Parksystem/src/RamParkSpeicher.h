@@ -43,6 +43,13 @@ public:
 
     int kapazitaet() const override { return KAPAZITAET; }
 
+    void leeren() override {
+        for (int i = 0; i < KAPAZITAET; i++) {
+            belegt[i] = false;
+            plaetze[i] = Parkvorgang();
+        }
+    }
+
     const Parkvorgang *platz(int nummer) const override {
         if (nummer < 1 || nummer > KAPAZITAET || !belegt[nummer - 1]) return nullptr;
         return &plaetze[nummer - 1];

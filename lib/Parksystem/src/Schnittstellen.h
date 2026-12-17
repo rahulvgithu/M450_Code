@@ -1,10 +1,10 @@
 #pragma once
 // ============================================================
 // Schnittstellen zu Hardware und Umgebung.
-// Die Logik (KasseLogik, SchrankenLogik) kennt nur diese
-// Schnittstellen. Die echten Implementierungen (millis(), Servo,
-// Serial, UART) stehen in src/main.cpp der beiden Projekte,
-// die Test Doubles im Ordner test/doubles.
+// Die Logik (KasseLogik, SchrankenLogik, KassenApi, HttpKasse)
+// kennt nur diese Schnittstellen. Die echten Implementierungen
+// (millis(), Servo, Serial, WLAN/HTTP) stehen in lib/ArduinoAdapter
+// und src/main.cpp, die Test Doubles in lib/TestDoubles.
 // ============================================================
 #include <string>
 
@@ -30,21 +30,44 @@ public:
     virtual void schliessen() = 0;
 };
 
-// Antwort der Kasse an die Schranke
+// Antwort der Kasse an die Schranke (bereits ausgewertet)
 struct KassenAntwort {
-    enum Status { OK, ABGELEHNT, KEINE_VERBINDUNG };
+    enum Status {
+        OK,               // Anfrage erfolgreich
+        ABGELEHNT,        // Kasse hat fachlich abgelehnt (z. B. unbekannt, nicht bezahlt)
+        KEINE_VERBINDUNG, // Kasse nicht erreichbar oder Timeout
+        STOERUNG          // Kasse hat unerwartet geantwortet (5xx, kein JSON, Feld fehlt ...)
+    };
     Status status;
-    std::string grund; // nur bei ABGELEHNT
+    std::string grund;              // Text fuer den Fahrer bei ABGELEHNT / STOERUNG
+    bool bezahlt = false;           // nur bei bezahlStatus()
+    unsigned long betragRappen = 0; // nur bei bezahlStatus()
 };
 
-// Kasse aus Sicht der Schranke: ersetzt die UART-Verbindung zu Pico 1
+// Kasse aus Sicht der Schranke: ersetzt die WLAN/HTTP-Verbindung zu Pico 1
 class IKasse {
 public:
     virtual ~IKasse() {}
     virtual KassenAntwort einfahrt(const std::string &kennzeichen) = 0;
+    virtual KassenAntwort bezahlStatus(const std::string &kennzeichen) = 0;
     virtual KassenAntwort ausfahrt(const std::string &kennzeichen) = 0;
     virtual bool verbunden() = 0;
     virtual bool hilfeRufen() = 0;
+};
+
+// Ergebnis eines HTTP-Aufrufs (Client-Seite)
+struct HttpErgebnis {
+    int status = 0;          // HTTP-Statuscode, 0 = keine Verbindung / Timeout
+    std::string contentType; // z. B. "application/json; charset=utf-8"
+    std::string body;
+};
+
+// HTTP-Transport der Schranke: ersetzt HTTPClient (WLAN)
+class IHttpClient {
+public:
+    virtual ~IHttpClient() {}
+    virtual HttpErgebnis get(const std::string &pfadMitQuery) = 0;
+    virtual HttpErgebnis post(const std::string &pfad, const std::string &jsonBody) = 0;
 };
 
 // Ein Parkvorgang
@@ -64,6 +87,7 @@ public:
     virtual bool hinzufuegen(const Parkvorgang &vorgang, int &platz) = 0;
     virtual Parkvorgang *finde(const std::string &kennzeichen) = 0;
     virtual bool entfernen(const std::string &kennzeichen) = 0;
+    virtual void leeren() = 0;
     virtual int anzahl() const = 0;
     virtual int kapazitaet() const = 0;
     // Zugriff auf Platz 1..kapazitaet(), nullptr wenn frei
